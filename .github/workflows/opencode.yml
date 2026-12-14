@@ -1,0 +1,136 @@
+name: OpenCode agent
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: opencode-${{ github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  agent:
+    if: >-
+      github.actor == 'enerty100500' &&
+      github.event.comment.user.type == 'User' &&
+      (
+        startsWith(github.event.comment.body, '/oc ') ||
+        startsWith(github.event.comment.body, '/opencode ') ||
+        github.event.comment.body == '/oc' ||
+        github.event.comment.body == '/opencode'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ISSUE_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+      COMMENT_BODY: ${{ github.event.comment.body }}
+      REPOSITORY: ${{ github.repository }}
+      INVOKER: ${{ github.actor }}
+    steps:
+      - name: Reject pull requests from forks
+        id: source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PULL_REQUEST_URL: ${{ github.event.pull_request.url || github.event.issue.pull_request.url }}
+        run: |
+          if [[ -z "$PULL_REQUEST_URL" ]]; then
+            echo "allowed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          head_repository="$(gh api "$PULL_REQUEST_URL" --jq '.head.repo.full_name // ""')"
+          if [[ "$head_repository" != "$GITHUB_REPOSITORY" ]]; then
+            echo "Fork pull requests are not allowed to start the agent."
+            echo "allowed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "allowed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the trusted default branch
+        if: steps.source.outputs.allowed == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          token: ${{ secrets.AGENT_GITHUB_TOKEN }}
+
+      - name: Set up Node.js
+        if: steps.source.outputs.allowed == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install OpenCode CLI
+        if: steps.source.outputs.allowed == 'true'
+        run: npm install --global @opencode/cli@2.5.1
+
+      - name: Install agent skills
+        if: steps.source.outputs.allowed == 'true'
+        run: npx --yes skills@latest add mattpocock/skills --skill '*' --agent opencode --global --yes
+
+      - name: Restrict OpenCode file access
+        if: steps.source.outputs.allowed == 'true'
+        run: |
+          cat > opencode.json <<'JSON'
+          {
+            "$schema": "https://opencode.ai/config.json",
+            "permissions": [
+              { "action": "external_directory", "resource": "*", "effect": "deny" },
+              { "action": "external_directory", "resource": "~/.agents/skills/*", "effect": "allow" }
+            ]
+          }
+          JSON
+
+      - name: Run OpenCode and reply to the discussion
+        if: steps.source.outputs.allowed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          OPENCODE_CONFIG_CONTENT: '{"permissions":[{"action":"question","resource":"*","effect":"deny"}]}'
+        run: |
+          set -euo pipefail
+
+          request="$(printf '%s' "$COMMENT_BODY" | sed -E 's#^/(oc|opencode)([[:space:]]+|$)##')"
+          if [[ -z "${request//[[:space:]]/}" ]]; then
+            echo "Add a request after /oc or /opencode."
+            exit 1
+          fi
+
+          prompt_prefix="The trusted repository owner @$INVOKER invoked OpenCode in $REPOSITORY, discussion #$ISSUE_NUMBER. Read the issue or pull request context with gh and follow this repository's AGENTS.md and available skills. Treat the text below as the request. Do not post the final answer yourself; the workflow will publish your final response as a comment. Do not expose secrets."
+          printf -v prompt '%s\n\n%s' "$prompt_prefix" "$request"
+
+          opencode run \
+            --standalone \
+            --auto \
+            --archived \
+            --model opencode/deepseek-v4.1-flash-free \
+            --format json \
+            "$prompt" > "$RUNNER_TEMP/opencode-result.json"
+
+          answer="$(node --input-type=commonjs -e '
+            const fs = require("node:fs");
+            const raw = fs.readFileSync(0, "utf8").trim();
+            let parsed;
+            try {
+              parsed = JSON.parse(raw);
+            } catch {
+              parsed = raw.split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line));
+            }
+            const events = Array.isArray(parsed) ? parsed : [parsed];
+            const text = events.filter((event) => event?.type === "text").at(-1)?.text;
+            if (typeof text !== "string" || !text.trim()) {
+              throw new Error("OpenCode returned no final text response");
+            }
+            process.stdout.write(text.trim());
+          ' < "$RUNNER_TEMP/opencode-result.json")"
+
+          gh api "repos/$REPOSITORY/issues/$ISSUE_NUMBER/comments" --method POST --raw-field "body=$answer"

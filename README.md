@@ -136,6 +136,14 @@ OpenCode из корня проекта. В конфигурации нет то
 проверьте новую версию в `package.json` и запись о коммите в `CHANGELOG.md`.
 Вливать release PR для этой проверки не требуется.
 
+## Агент в GitHub Actions
+
+Workflow `.github/workflows/opencode.yml` запускает OpenCode по новым комментариям (`issue_comment` и комментариям к строкам diff в PR) с командами `/oc <запрос>` или `/opencode <запрос>`. Запуск разрешён только владельцу репозитория `enerty100500`; PR из fork отсекаются до передачи `OPENCODE_API_KEY` и `AGENT_GITHUB_TOKEN`. Предварительная проверка использует только ограниченный `GITHUB_TOKEN` для чтения метаданных PR. Ответ публикуется комментарием в issue или PR.
+
+Для модели используется бесплатная `opencode/deepseek-v4.1-flash-free`. В **Settings → Secrets and variables → Actions** должны быть заданы `OPENCODE_API_KEY` и fine-grained `AGENT_GITHUB_TOKEN`. Токен ограничьте этим репозиторием и правами Contents и Pull requests: Read and write. Встроенный `GITHUB_TOKEN` используется для чтения контекста и публикации комментариев, issue и тикетов.
+
+Запуск ограничен 20 минутами и одним параллельным заданием на issue или PR. Текущий запуск можно отменить на вкладке Actions, будущие — отключением workflow. Правило `external_directory` ограничивает файловые инструменты агентом внутри репозитория, но не ограничивает shell-команды; поэтому workflow принимает команды только от владельца и не запускает код из fork.
+
 ---
 
 <details>
