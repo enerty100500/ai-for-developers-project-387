@@ -126,7 +126,8 @@ jobs:
               parsed = raw.split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line));
             }
             const events = Array.isArray(parsed) ? parsed : [parsed];
-            const text = events.filter((event) => event?.type === "text").at(-1)?.text;
+            const finalText = events.filter((event) => event?.type === "text").at(-1);
+            const text = finalText?.part?.text ?? finalText?.text;
             if (typeof text !== "string" || !text.trim()) {
               throw new Error("OpenCode returned no final text response");
             }
