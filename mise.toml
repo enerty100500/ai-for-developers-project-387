@@ -1,0 +1,19 @@
+[tools]
+node = "24.18.0"
+pnpm = "10.28.2"
+pitchfork = "2.37.0"
+
+[settings]
+experimental = true
+
+[tasks.install]
+run = "pnpm install --frozen-lockfile"
+
+[tasks."dev:api"]
+run = "pnpm dev:api"
+
+[tasks."dev:web"]
+run = "pnpm dev:web"
+
+[tasks.check]
+run = "pnpm check"

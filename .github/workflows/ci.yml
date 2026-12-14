@@ -1,0 +1,24 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --only-shell --with-deps chromium
+      - run: pnpm check
+      - name: Check generated OpenAPI and SDK are committed
+        run: |
+          changes=$(git status --porcelain=v1 --untracked-files=all -- openapi/ apps/web/src/api/generated/)
+          if [ -n "$changes" ]; then
+            printf 'Run pnpm generate and commit the updated artifacts:\n%s\n' "$changes"
+            exit 1
+          fi

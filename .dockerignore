@@ -1,0 +1,12 @@
+.git
+.mise
+**/node_modules
+**/dist
+coverage
+test-results
+playwright-report
+*.sqlite
+*.sqlite-*
+.env
+.env.*
+!.env.example

@@ -1,0 +1,436 @@
+openapi: 3.0.0
+info:
+  title: Календарь звонков API
+  version: 0.0.0
+tags: []
+paths:
+  /bookings:
+    get:
+      operationId: listBookings
+      description: Bookings of all event types starting after the current server time, ordered by start time.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Booking'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - code
+                  - message
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - TEMPORARY_UNAVAILABLE
+                  message:
+                    type: string
+                  fieldErrors:
+                    type: object
+                    additionalProperties:
+                      type: string
+    post:
+      operationId: createBooking
+      parameters: []
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - code
+                  - message
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - INVALID_INPUT
+                  message:
+                    type: string
+                  fieldErrors:
+                    type: object
+                    additionalProperties:
+                      type: string
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - code
+                  - message
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - EVENT_TYPE_NOT_FOUND
+                  message:
+                    type: string
+                  fieldErrors:
+                    type: object
+                    additionalProperties:
+                      type: string
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - code
+                  - message
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - SLOT_TAKEN
+                  message:
+                    type: string
+                  fieldErrors:
+                    type: object
+                    additionalProperties:
+                      type: string
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - code
+                  - message
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - INVALID_SLOT
+                  message:
+                    type: string
+                  fieldErrors:
+                    type: object
+                    additionalProperties:
+                      type: string
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - code
+                  - message
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - TEMPORARY_UNAVAILABLE
+                  message:
+                    type: string
+                  fieldErrors:
+                    type: object
+                    additionalProperties:
+                      type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookingInput'
+  /event-types:
+    get:
+      operationId: listEventTypes
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EventType'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - code
+                  - message
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - TEMPORARY_UNAVAILABLE
+                  message:
+                    type: string
+                  fieldErrors:
+                    type: object
+                    additionalProperties:
+                      type: string
+    post:
+      operationId: createEventType
+      parameters: []
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventType'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - code
+                  - message
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - INVALID_INPUT
+                  message:
+                    type: string
+                  fieldErrors:
+                    type: object
+                    additionalProperties:
+                      type: string
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - code
+                  - message
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - EVENT_TYPE_ID_TAKEN
+                  message:
+                    type: string
+                  fieldErrors:
+                    type: object
+                    additionalProperties:
+                      type: string
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - code
+                  - message
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - TEMPORARY_UNAVAILABLE
+                  message:
+                    type: string
+                  fieldErrors:
+                    type: object
+                    additionalProperties:
+                      type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventType'
+  /event-types/{eventTypeId}/slots:
+    get:
+      operationId: listEventTypeSlots
+      parameters:
+        - name: eventTypeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventTypeAvailability'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - code
+                  - message
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - EVENT_TYPE_NOT_FOUND
+                  message:
+                    type: string
+                  fieldErrors:
+                    type: object
+                    additionalProperties:
+                      type: string
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - code
+                  - message
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - TEMPORARY_UNAVAILABLE
+                  message:
+                    type: string
+                  fieldErrors:
+                    type: object
+                    additionalProperties:
+                      type: string
+  /health:
+    get:
+      operationId: health
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - ok
+                required:
+                  - status
+components:
+  schemas:
+    AvailableSlot:
+      type: object
+      required:
+        - startsAt
+        - endsAt
+      properties:
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+    Booking:
+      type: object
+      required:
+        - id
+        - endsAt
+      properties:
+        id:
+          type: string
+        endsAt:
+          type: string
+          format: date-time
+          description: End time computed by the server, in UTC with a Z suffix.
+      allOf:
+        - $ref: '#/components/schemas/BookingInput'
+    BookingInput:
+      type: object
+      required:
+        - eventTypeId
+        - startsAt
+        - guestName
+        - guestEmail
+      properties:
+        eventTypeId:
+          type: string
+          minLength: 1
+        startsAt:
+          type: string
+          format: date-time
+          description: Start time in UTC with a Z suffix.
+        guestName:
+          type: string
+          minLength: 1
+        guestEmail:
+          type: string
+          format: email
+        comment:
+          type: string
+    EventType:
+      type: object
+      required:
+        - id
+        - title
+        - description
+        - durationMinutes
+      properties:
+        id:
+          type: string
+          minLength: 1
+        title:
+          type: string
+          minLength: 1
+        description:
+          type: string
+        durationMinutes:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+    EventTypeAvailability:
+      type: object
+      required:
+        - dateFrom
+        - dateTo
+        - timeZone
+        - slots
+      properties:
+        dateFrom:
+          type: string
+          format: date
+        dateTo:
+          type: string
+          format: date
+        timeZone:
+          type: string
+          enum:
+            - Europe/Moscow
+        slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/AvailableSlot'
+servers:
+  - url: /
+    description: Same origin
+    variables: {}

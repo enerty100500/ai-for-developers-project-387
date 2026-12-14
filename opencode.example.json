@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "railway": {
+        "type": "local",
+        "command": ["railway", "mcp", "local"],
+        "environment": {
+          "NO_PROXY": "backboard.railway.com",
+          "no_proxy": "backboard.railway.com"
+        }
+      }
+    }
+  }
+}
