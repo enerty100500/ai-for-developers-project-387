@@ -119,6 +119,18 @@ model SlotTaken {
   @body body: Error<"SLOT_TAKEN">;
 }
 
+@error
+model BookingNotFound {
+  @statusCode statusCode: 404;
+  @body body: Error<"BOOKING_NOT_FOUND">;
+}
+
+@error
+model BookingNotCancellable {
+  @statusCode statusCode: 409;
+  @body body: Error<"BOOKING_NOT_CANCELLABLE">;
+}
+
 @doc("Bookings of all event types starting after the current server time, ordered by start time.")
 @route("/bookings")
 @get
@@ -130,3 +142,8 @@ op createBooking(@body booking: BookingInput): {
   @statusCode statusCode: 201;
   @body body: Booking;
 } | InvalidInput | EventTypeNotFound | InvalidSlot | SlotTaken | TemporaryUnavailable;
+
+@route("/bookings/{bookingId}/cancel")
+@post
+op cancelBooking(@path bookingId: string):
+  { @statusCode statusCode: 204; } | BookingNotFound | BookingNotCancellable | TemporaryUnavailable;

@@ -48,6 +48,57 @@ export function bookingCreation(
     INSERT INTO bookings (id, event_type_id, starts_at, ends_at, guest_name, guest_email, comment)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
+  const findBookingForCancellation = database.prepare(`
+    SELECT starts_at AS startsAt, cancelled_at AS cancelledAt
+    FROM bookings
+    WHERE id = ?
+  `);
+  const cancelBooking = database.prepare(`
+    UPDATE bookings SET cancelled_at = ? WHERE id = ? AND cancelled_at IS NULL
+  `);
+
+  router.post("/:bookingId/cancel", (request: Request, response: Response) => {
+    const bookingId = typeof request.params.bookingId === "string"
+      ? request.params.bookingId
+      : "";
+    try {
+      database.exec("BEGIN IMMEDIATE");
+      const booking = findBookingForCancellation.get(bookingId) as
+        | { startsAt: number; cancelledAt: number | null }
+        | undefined;
+      if (!booking) {
+        database.exec("COMMIT");
+        response.status(404).json({
+          code: "BOOKING_NOT_FOUND",
+          message: "Встреча не найдена.",
+        });
+        return;
+      }
+      const cancelledAt = now();
+      if (booking.cancelledAt !== null || booking.startsAt <= cancelledAt) {
+        database.exec("COMMIT");
+        response.status(409).json({
+          code: "BOOKING_NOT_CANCELLABLE",
+          message: "Встречу уже нельзя отменить.",
+        });
+        return;
+      }
+
+      cancelBooking.run(cancelledAt, bookingId);
+      database.exec("COMMIT");
+      response.status(204).end();
+    } catch (error) {
+      console.error("Could not cancel a booking", error);
+      response.status(503).json({
+        code: "TEMPORARY_UNAVAILABLE",
+        message: "Не удалось отменить встречу. Попробуйте позже.",
+      });
+    } finally {
+      if (database.isTransaction) {
+        database.exec("ROLLBACK");
+      }
+    }
+  });
 
   function confirmBooking({ eventTypeId, start, guestName, guestEmail, comment }: BookingInput) {
     database.exec("BEGIN IMMEDIATE");

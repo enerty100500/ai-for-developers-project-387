@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Route } from "@playwright/test";
 
 test("the owner calendar filters upcoming meetings by selected date", async ({ page }) => {
   const title = "Обсуждение проекта";
@@ -87,4 +87,121 @@ test("the owner calendar filters upcoming meetings by selected date", async ({ p
   await expect(secondBooking.getByText(secondGuest.email)).toBeVisible();
   await expect(secondBooking.getByText(secondGuest.comment)).toBeVisible();
   await expect(bookings.getByRole("listitem")).toHaveCount(1);
+
+  await selectOwnerDate(firstDate);
+  const firstCancelButton = firstBooking.getByRole("button", { name: /^Отменить встречу/ });
+  await firstCancelButton.click();
+  const cancellationDialog = page.getByRole("dialog", { name: "Отменить встречу?" });
+  const keepMeetingButton = cancellationDialog.getByRole("button", { name: "Нет, оставить" });
+  await expect(cancellationDialog).toContainText(title);
+  await expect(cancellationDialog).toContainText(firstGuest.name);
+  await expect(keepMeetingButton).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(cancellationDialog).not.toBeVisible();
+  await expect(firstBooking).toHaveCount(1);
+  await expect(firstCancelButton).toBeFocused();
+
+  await firstCancelButton.click();
+  await keepMeetingButton.click();
+  await expect(cancellationDialog).not.toBeVisible();
+  await expect(firstBooking).toHaveCount(1);
+
+  let failCancellationOnce = true;
+  let releaseTemporaryFailure!: () => void;
+  const temporaryFailurePending = new Promise<void>((resolve) => {
+    releaseTemporaryFailure = resolve;
+  });
+  const failCancellationOnceRoute = async (route: Route) => {
+    if (failCancellationOnce) {
+      failCancellationOnce = false;
+      await temporaryFailurePending;
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({
+          code: "TEMPORARY_UNAVAILABLE",
+          message: "Не удалось отменить встречу. Попробуйте позже.",
+        }),
+      });
+      return;
+    }
+    await route.continue();
+  };
+  await page.route("**/bookings/*/cancel", failCancellationOnceRoute);
+  await firstCancelButton.click();
+  const confirmCancellationButton = cancellationDialog.getByRole("button").first();
+  await confirmCancellationButton.click();
+  try {
+    await expect(confirmCancellationButton).toHaveText("Отменяем…");
+    await expect(confirmCancellationButton).toBeDisabled();
+    await expect(keepMeetingButton).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(cancellationDialog).toBeVisible();
+  } finally {
+    releaseTemporaryFailure();
+  }
+  await expect(cancellationDialog.getByRole("alert")).toContainText("Не удалось отменить встречу.");
+  await expect(cancellationDialog).toBeVisible();
+  await expect(firstBooking).toHaveCount(1);
+
+  await confirmCancellationButton.click();
+  await expect(page.getByRole("status")).toContainText("Встреча отменена.");
+  await expect(firstBooking).toHaveCount(0);
+  await expect(bookings.getByRole("listitem")).toHaveCount(0);
+  await page.unroute("**/bookings/*/cancel", failCancellationOnceRoute);
+  await expect(firstOwnerDate).toHaveAttribute("aria-label", /встреч нет/);
+  await page.screenshot({ path: "test-results/booking-cancellation-owner.png", fullPage: true });
+
+  await selectOwnerDate(secondDate);
+  const currentSecondBooking = bookings.getByRole("listitem").filter({ hasText: secondGuest.name });
+  await currentSecondBooking.getByRole("button", { name: /^Отменить встречу/ }).click();
+  const conflictRoute = async (route: Route) => {
+    await route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({
+        code: "BOOKING_NOT_CANCELLABLE",
+        message: "Встречу уже нельзя отменить.",
+      }),
+    });
+  };
+  let releaseConflictRefresh!: () => void;
+  const conflictRefreshPending = new Promise<void>((resolve) => {
+    releaseConflictRefresh = resolve;
+  });
+  const emptyBookingsRoute = async (route: Route) => {
+    await conflictRefreshPending;
+    await route.fulfill({ json: [] });
+  };
+  await page.route("**/bookings/*/cancel", conflictRoute);
+  await page.route("**/bookings", emptyBookingsRoute);
+  await page.getByRole("dialog", { name: "Отменить встречу?" })
+    .getByRole("button", { name: "Да, отменить" })
+    .click();
+  try {
+    await expect(page.getByRole("dialog", { name: "Отменить встречу?" })).not.toBeVisible({ timeout: 1_000 });
+  } finally {
+    releaseConflictRefresh();
+  }
+  await expect(page.getByRole("alert")).toContainText("Эту встречу уже нельзя отменить.");
+  await expect(page.getByRole("dialog", { name: "Отменить встречу?" })).not.toBeVisible();
+  await expect(currentSecondBooking).toHaveCount(0);
+  await expect(ownerCalendar.locator(`[data-date="${secondDate}"]`)).toHaveAttribute("aria-label", /встреч нет/);
+  await expect(bookings.locator(".owner-day-bookings h3")).toBeFocused();
+  await expect(page.getByRole("heading", { name: /история отмен/i })).toHaveCount(0);
+  await page.unroute("**/bookings/*/cancel", conflictRoute);
+  await page.unroute("**/bookings", emptyBookingsRoute);
+
+  await page.goto("/booking");
+  await page.getByRole("button", { name: `Выбрать тип встречи: ${title}` }).click();
+  const rebookingCalendar = page.getByRole("group", { name: "Календарь доступных дат" });
+  const rebookingDate = rebookingCalendar.locator(`[data-date="${firstDate}"]`);
+  await rebookingDate.click();
+  await page.getByRole("group", { name: "Свободное время" }).getByRole("radio", { name: "09:00–09:30" }).check();
+  const rebookingConfirmation = page.getByRole("form", { name: "Подтверждение записи" });
+  await rebookingConfirmation.getByLabel("Имя").fill("Мария Соколова");
+  await rebookingConfirmation.getByLabel("Email").fill("maria@example.com");
+  await rebookingConfirmation.getByRole("button", { name: "Подтвердить запись" }).click();
+  await expect(page.getByRole("heading", { name: "Запись подтверждена" })).toBeVisible();
+  await page.screenshot({ path: "test-results/booking-cancellation-rebooked.png", fullPage: true });
 });

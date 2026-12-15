@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { createEventType, listBookings, listEventTypes, type Booking } from "./api/generated/index.js";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { cancelBooking, createEventType, listBookings, listEventTypes, type Booking } from "./api/generated/index.js";
 import { CalendarMonth, type CalendarDateState } from "./CalendarMonth.js";
 import { SiteHeader } from "./SiteHeader.js";
 
@@ -11,6 +11,8 @@ type Submission =
 type UpcomingBookings =
   | { status: "loading" | "error" }
   | { status: "ready"; bookings: (Booking & { eventTypeTitle: string })[] };
+
+type CancellationNotice = { status: "success" | "error"; message: string };
 
 const timeZone = "Europe/Moscow";
 const moscowDateKey = new Intl.DateTimeFormat("sv-SE", { timeZone });
@@ -43,6 +45,13 @@ export function OwnerPage() {
   const [todayDate] = useState(() => getMoscowDateKey(new Date()));
   const [selectedDate, setSelectedDate] = useState(todayDate);
   const [displayMonth, setDisplayMonth] = useState(todayDate.slice(0, 7));
+  const [selectedBooking, setSelectedBooking] = useState<(Booking & { eventTypeTitle: string })>();
+  const [cancelling, setCancelling] = useState(false);
+  const [cancellationNotice, setCancellationNotice] = useState<CancellationNotice>();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const cancellationTriggerRef = useRef<HTMLButtonElement>(null);
+  const keepMeetingButtonRef = useRef<HTMLButtonElement>(null);
+  const selectedDateHeadingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     const request = new AbortController();
@@ -72,6 +81,88 @@ export function OwnerPage() {
     void loadBookings();
     return () => request.abort();
   }, []);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (selectedBooking && dialog && !dialog.open) {
+      dialog.showModal();
+      keepMeetingButtonRef.current?.focus();
+    } else if (!selectedBooking && dialog?.open) {
+      dialog.close();
+    }
+  }, [selectedBooking]);
+
+  useEffect(() => {
+    const trigger = cancellationTriggerRef.current;
+    if (trigger && !trigger.isConnected) {
+      selectedDateHeadingRef.current?.focus();
+      cancellationTriggerRef.current = null;
+    }
+  }, [upcoming]);
+
+  async function refreshUpcomingBookings() {
+    try {
+      const { data: bookings } = await listBookings({ throwOnError: true });
+      const eventTypes = bookings.length > 0
+        ? (await listEventTypes({ throwOnError: true })).data
+        : [];
+      const titles = new Map(eventTypes.map(({ id, title }) => [id, title]));
+      setUpcoming({
+        status: "ready",
+        bookings: bookings.map((booking) => ({
+          ...booking,
+          eventTypeTitle: titles.get(booking.eventTypeId) ?? booking.eventTypeId,
+        })),
+      });
+    } catch {
+      setUpcoming({ status: "error" });
+    }
+  }
+
+  async function confirmCancellation() {
+    if (!selectedBooking || cancelling) {
+      return;
+    }
+    setCancelling(true);
+    setCancellationNotice(undefined);
+
+    try {
+      const { error } = await cancelBooking({ path: { bookingId: selectedBooking.id } });
+      if (!error) {
+        setUpcoming((current) => current.status === "ready"
+          ? {
+              status: "ready",
+              bookings: current.bookings.filter(({ id }) => id !== selectedBooking.id),
+            }
+          : current);
+        setCancellationNotice({ status: "success", message: "Встреча отменена." });
+        dialogRef.current?.close();
+        return;
+      }
+
+      if (error.code === "BOOKING_NOT_FOUND" || error.code === "BOOKING_NOT_CANCELLABLE") {
+        setCancellationNotice({
+          status: "error",
+          message: "Эту встречу уже нельзя отменить.",
+        });
+        dialogRef.current?.close();
+        void refreshUpcomingBookings();
+        return;
+      }
+
+      setCancellationNotice({
+        status: "error",
+        message: "Не удалось отменить встречу. Попробуйте позже.",
+      });
+    } catch {
+      setCancellationNotice({
+        status: "error",
+        message: "Не удалось отменить встречу. Попробуйте позже.",
+      });
+    } finally {
+      setCancelling(false);
+    }
+  }
 
   async function submitEventType(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -148,6 +239,11 @@ export function OwnerPage() {
         <p className="page-lead">Предстоящие встречи и доступные гостям форматы.</p>
         <section aria-labelledby="upcoming-bookings-heading">
           <h2 id="upcoming-bookings-heading">Предстоящие записи</h2>
+          {cancellationNotice && (!selectedBooking || cancellationNotice.status === "success") && (
+            <p role={cancellationNotice.status === "success" ? "status" : "alert"}>
+              {cancellationNotice.message}
+            </p>
+          )}
           {upcoming.status === "loading" && <p role="status">Загружаем записи…</p>}
           {upcoming.status === "error" && (
             <p role="alert">Предстоящие записи пока недоступны. Попробуйте позже.</p>
@@ -169,7 +265,9 @@ export function OwnerPage() {
                 }}
               />
               <div className="owner-day-bookings" aria-live="polite">
-                <h3>{selectedDateLabel.format(Date.parse(`${selectedDate}T00:00:00Z`))}</h3>
+                <h3 ref={selectedDateHeadingRef} tabIndex={-1}>
+                  {selectedDateLabel.format(Date.parse(`${selectedDate}T00:00:00Z`))}
+                </h3>
                 {selectedBookings.length === 0 ? (
                   <p className="empty-state">На эту дату встреч нет.</p>
                 ) : (
@@ -183,6 +281,17 @@ export function OwnerPage() {
                           <p>{moscowDate.format(start)}, {moscowTime.format(start)}–{moscowTime.format(end)} МСК</p>
                           <p>{booking.guestName} · {booking.guestEmail}</p>
                           {booking.comment && <p>{booking.comment}</p>}
+                          <button
+                            type="button"
+                            aria-label={`Отменить встречу ${booking.eventTypeTitle} с ${booking.guestName}, ${moscowDate.format(start)} ${moscowTime.format(start)} МСК`}
+                            onClick={(event) => {
+                              cancellationTriggerRef.current = event.currentTarget;
+                              setCancellationNotice(undefined);
+                              setSelectedBooking(booking);
+                            }}
+                          >
+                            Отменить
+                          </button>
                         </li>
                       );
                     })}
@@ -231,6 +340,58 @@ export function OwnerPage() {
           </form>
           <p><a href="/booking">Посмотреть каталог встреч</a></p>
         </section>
+        <dialog
+          ref={dialogRef}
+          aria-labelledby="cancel-booking-heading"
+          aria-describedby="cancel-booking-details"
+          onCancel={(event) => {
+            if (cancelling) {
+              event.preventDefault();
+            }
+          }}
+          onClose={() => {
+            setSelectedBooking(undefined);
+            setCancelling(false);
+            if (cancellationTriggerRef.current?.isConnected) {
+              cancellationTriggerRef.current.focus();
+            } else {
+              selectedDateHeadingRef.current?.focus();
+            }
+          }}
+        >
+          {selectedBooking && (
+            <>
+              <h2 id="cancel-booking-heading">Отменить встречу?</h2>
+              <div id="cancel-booking-details">
+                <p>{selectedBooking.eventTypeTitle}</p>
+                <p>
+                  {moscowDate.format(new Date(selectedBooking.startsAt))},{" "}
+                  {moscowTime.format(new Date(selectedBooking.startsAt))}–
+                  {moscowTime.format(new Date(selectedBooking.endsAt))} МСК
+                </p>
+                <p>{selectedBooking.guestName}</p>
+              </div>
+              {cancellationNotice?.status === "error" && (
+                <p role="alert">{cancellationNotice.message}</p>
+              )}
+              <button
+                type="button"
+                disabled={cancelling}
+                onClick={() => void confirmCancellation()}
+              >
+                {cancelling ? "Отменяем…" : "Да, отменить"}
+              </button>
+              <button
+                type="button"
+                ref={keepMeetingButtonRef}
+                disabled={cancelling}
+                onClick={() => dialogRef.current?.close()}
+              >
+                Нет, оставить
+              </button>
+            </>
+          )}
+        </dialog>
       </main>
     </div>
   );

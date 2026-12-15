@@ -78,7 +78,7 @@ export function prepareBookingOverlapLookup(database: DatabaseSync) {
   const overlappingBookings = database.prepare(`
     SELECT starts_at AS startsAt, ends_at AS endsAt
     FROM bookings
-    WHERE ends_at > ? AND starts_at < ?
+    WHERE cancelled_at IS NULL AND ends_at > ? AND starts_at < ?
   `);
   return (startsAt: number, endsAt: number) =>
     overlappingBookings.all(startsAt, endsAt) as SlotInterval[];

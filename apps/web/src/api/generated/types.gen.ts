@@ -144,6 +144,59 @@ export type CreateBookingResponses = {
 
 export type CreateBookingResponse = CreateBookingResponses[keyof CreateBookingResponses];
 
+export type CancelBookingData = {
+    body?: never;
+    path: {
+        bookingId: string;
+    };
+    query?: never;
+    url: '/bookings/{bookingId}/cancel';
+};
+
+export type CancelBookingErrors = {
+    /**
+     * The server cannot find the requested resource.
+     */
+    404: {
+        code: 'BOOKING_NOT_FOUND';
+        message: string;
+        fieldErrors?: {
+            [key: string]: string;
+        };
+    };
+    /**
+     * The request conflicts with the current state of the server.
+     */
+    409: {
+        code: 'BOOKING_NOT_CANCELLABLE';
+        message: string;
+        fieldErrors?: {
+            [key: string]: string;
+        };
+    };
+    /**
+     * Service unavailable.
+     */
+    503: {
+        code: 'TEMPORARY_UNAVAILABLE';
+        message: string;
+        fieldErrors?: {
+            [key: string]: string;
+        };
+    };
+};
+
+export type CancelBookingError = CancelBookingErrors[keyof CancelBookingErrors];
+
+export type CancelBookingResponses = {
+    /**
+     * There is no content to send for this request, but the headers may be useful.
+     */
+    204: void;
+};
+
+export type CancelBookingResponse = CancelBookingResponses[keyof CancelBookingResponses];
+
 export type ListEventTypesData = {
     body?: never;
     path?: never;

@@ -22,3 +22,11 @@ jobs:
             printf 'Run pnpm generate and commit the updated artifacts:\n%s\n' "$changes"
             exit 1
           fi
+      - name: Upload booking cancellation browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: booking-cancellation-${{ github.event.pull_request.head.sha || github.sha }}
+          path: test-results/booking-cancellation-*.png
+          if-no-files-found: warn
+          retention-days: 7
