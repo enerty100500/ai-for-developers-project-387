@@ -50,6 +50,7 @@ export function OwnerPage() {
   const [cancellationNotice, setCancellationNotice] = useState<CancellationNotice>();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cancellationTriggerRef = useRef<HTMLButtonElement>(null);
+  const keepMeetingButtonRef = useRef<HTMLButtonElement>(null);
   const selectedDateHeadingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -85,6 +86,7 @@ export function OwnerPage() {
     const dialog = dialogRef.current;
     if (selectedBooking && dialog && !dialog.open) {
       dialog.showModal();
+      keepMeetingButtonRef.current?.focus();
     } else if (!selectedBooking && dialog?.open) {
       dialog.close();
     }
@@ -135,8 +137,12 @@ export function OwnerPage() {
           status: "error",
           message: "Эту встречу уже нельзя отменить.",
         });
-        await refreshUpcomingBookings();
         dialogRef.current?.close();
+        void refreshUpcomingBookings().then(() => {
+          if (cancellationTriggerRef.current && !cancellationTriggerRef.current.isConnected) {
+            selectedDateHeadingRef.current?.focus();
+          }
+        });
         return;
       }
 
@@ -273,6 +279,7 @@ export function OwnerPage() {
                           {booking.comment && <p>{booking.comment}</p>}
                           <button
                             type="button"
+                            aria-label={`Отменить встречу ${booking.eventTypeTitle} с ${booking.guestName}, ${moscowDate.format(start)} ${moscowTime.format(start)} МСК`}
                             onClick={(event) => {
                               cancellationTriggerRef.current = event.currentTarget;
                               setCancellationNotice(undefined);
@@ -365,7 +372,6 @@ export function OwnerPage() {
               )}
               <button
                 type="button"
-                autoFocus
                 disabled={cancelling}
                 onClick={() => void confirmCancellation()}
               >
@@ -373,6 +379,7 @@ export function OwnerPage() {
               </button>
               <button
                 type="button"
+                ref={keepMeetingButtonRef}
                 disabled={cancelling}
                 onClick={() => dialogRef.current?.close()}
               >

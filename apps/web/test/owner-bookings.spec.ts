@@ -89,20 +89,32 @@ test("the owner calendar filters upcoming meetings by selected date", async ({ p
   await expect(bookings.getByRole("listitem")).toHaveCount(1);
 
   await selectOwnerDate(firstDate);
-  const firstCancelButton = firstBooking.getByRole("button", { name: "Отменить" });
+  const firstCancelButton = firstBooking.getByRole("button", { name: /^Отменить встречу/ });
   await firstCancelButton.click();
   const cancellationDialog = page.getByRole("dialog", { name: "Отменить встречу?" });
+  const keepMeetingButton = cancellationDialog.getByRole("button", { name: "Нет, оставить" });
   await expect(cancellationDialog).toContainText(title);
   await expect(cancellationDialog).toContainText(firstGuest.name);
+  await expect(keepMeetingButton).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(cancellationDialog).not.toBeVisible();
   await expect(firstBooking).toHaveCount(1);
   await expect(firstCancelButton).toBeFocused();
 
+  await firstCancelButton.click();
+  await keepMeetingButton.click();
+  await expect(cancellationDialog).not.toBeVisible();
+  await expect(firstBooking).toHaveCount(1);
+
   let failCancellationOnce = true;
+  let releaseTemporaryFailure!: () => void;
+  const temporaryFailurePending = new Promise<void>((resolve) => {
+    releaseTemporaryFailure = resolve;
+  });
   const failCancellationOnceRoute = async (route: Route) => {
     if (failCancellationOnce) {
       failCancellationOnce = false;
+      await temporaryFailurePending;
       await route.fulfill({
         status: 503,
         contentType: "application/json",
@@ -117,12 +129,22 @@ test("the owner calendar filters upcoming meetings by selected date", async ({ p
   };
   await page.route("**/bookings/*/cancel", failCancellationOnceRoute);
   await firstCancelButton.click();
-  await cancellationDialog.getByRole("button", { name: "Да, отменить" }).click();
+  const confirmCancellationButton = cancellationDialog.getByRole("button").first();
+  await confirmCancellationButton.click();
+  try {
+    await expect(confirmCancellationButton).toHaveText("Отменяем…");
+    await expect(confirmCancellationButton).toBeDisabled();
+    await expect(keepMeetingButton).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(cancellationDialog).toBeVisible();
+  } finally {
+    releaseTemporaryFailure();
+  }
   await expect(cancellationDialog.getByRole("alert")).toContainText("Не удалось отменить встречу.");
   await expect(cancellationDialog).toBeVisible();
   await expect(firstBooking).toHaveCount(1);
 
-  await cancellationDialog.getByRole("button", { name: "Да, отменить" }).click();
+  await confirmCancellationButton.click();
   await expect(page.getByRole("status")).toContainText("Встреча отменена.");
   await expect(firstBooking).toHaveCount(0);
   await expect(bookings.getByRole("listitem")).toHaveCount(0);
@@ -132,7 +154,7 @@ test("the owner calendar filters upcoming meetings by selected date", async ({ p
 
   await selectOwnerDate(secondDate);
   const currentSecondBooking = bookings.getByRole("listitem").filter({ hasText: secondGuest.name });
-  await currentSecondBooking.getByRole("button", { name: "Отменить" }).click();
+  await currentSecondBooking.getByRole("button", { name: /^Отменить встречу/ }).click();
   const conflictRoute = async (route: Route) => {
     await route.fulfill({
       status: 409,
@@ -143,7 +165,12 @@ test("the owner calendar filters upcoming meetings by selected date", async ({ p
       }),
     });
   };
+  let releaseConflictRefresh!: () => void;
+  const conflictRefreshPending = new Promise<void>((resolve) => {
+    releaseConflictRefresh = resolve;
+  });
   const emptyBookingsRoute = async (route: Route) => {
+    await conflictRefreshPending;
     await route.fulfill({ json: [] });
   };
   await page.route("**/bookings/*/cancel", conflictRoute);
@@ -151,6 +178,11 @@ test("the owner calendar filters upcoming meetings by selected date", async ({ p
   await page.getByRole("dialog", { name: "Отменить встречу?" })
     .getByRole("button", { name: "Да, отменить" })
     .click();
+  try {
+    await expect(page.getByRole("dialog", { name: "Отменить встречу?" })).not.toBeVisible({ timeout: 1_000 });
+  } finally {
+    releaseConflictRefresh();
+  }
   await expect(page.getByRole("alert")).toContainText("Эту встречу уже нельзя отменить.");
   await expect(page.getByRole("dialog", { name: "Отменить встречу?" })).not.toBeVisible();
   await expect(currentSecondBooking).toHaveCount(0);

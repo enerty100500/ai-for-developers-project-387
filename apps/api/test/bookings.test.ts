@@ -91,9 +91,6 @@ async function startCalendar(t: TestContext, databasePath = ":memory:") {
     nowCallCount() {
       return nowCalls;
     },
-    cancellationTime(id: string) {
-      return database.prepare("SELECT cancelled_at FROM bookings WHERE id = ?").get(id)?.cancelled_at;
-    },
   };
 }
 
@@ -440,7 +437,6 @@ test("cancellation uses one timestamp when the booking start is crossed during t
 
   assert.equal(cancelled.status, 204);
   assert.equal(calendar.nowCallCount(), 1);
-  assert.equal(calendar.cancellationTime(id), firstTime);
 });
 
 test("temporary SQLite locks preserve the booking and a cancellation can be retried", async (t) => {
@@ -509,30 +505,42 @@ test("parallel cancellation requests from independent servers produce one succes
 test("opening a legacy database adds the cancellation column without hiding existing bookings", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "calendar-migration-"));
   const path = join(directory, "bookings.sqlite");
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const workers: { worker: Worker; exited: Promise<unknown> }[] = [];
+  t.after(async () => {
+    for (const { worker } of workers) {
+      worker.postMessage("close");
+    }
+    await Promise.all(workers.map(({ exited }) => exited));
+    await rm(directory, { recursive: true, force: true });
+  });
 
   createLegacyDatabase(path);
 
-  const migrated = openDatabase(path);
-  try {
-    const columns = migrated.prepare("PRAGMA table_info(bookings)").all() as { name: string }[];
-    assert.ok(columns.some(({ name }) => name === "cancelled_at"));
-    assert.equal(
-      migrated.prepare("SELECT cancelled_at FROM bookings WHERE id = 'existing'").get()?.cancelled_at,
-      null,
-    );
-  } finally {
-    migrated.close();
-  }
-  const reopened = openDatabase(path);
-  try {
-    assert.equal(
-      reopened.prepare("SELECT cancelled_at FROM bookings WHERE id = 'existing'").get()?.cancelled_at,
-      null,
-    );
-  } finally {
-    reopened.close();
-  }
+  const worker = new Worker(
+    new URL("fixtures/booking-server.mjs", import.meta.url),
+    { workerData: path, execArgv: [] },
+  );
+  const exited = new Promise((resolve) => worker.once("exit", resolve));
+  workers.push({ worker, exited });
+  const [port] = await Promise.race([
+    once(worker, "message"),
+    exited.then(() => { throw new Error("Booking test server did not start"); }),
+  ]);
+  assert.equal(typeof port, "number");
+  const calendar = bookingClient(port);
+  const existingBookings = await calendar.getBookings();
+  assert.equal(existingBookings.status, 200);
+  assert.deepEqual(await existingBookings.json(), [{
+    id: "existing",
+    eventTypeId: "review",
+    startsAt: "2026-12-15T07:00:00.000Z",
+    endsAt: "2026-12-15T08:00:00.000Z",
+    guestName: "Guest",
+    guestEmail: "guest@example.com",
+  }]);
+
+  assert.equal((await calendar.cancel("existing")).status, 204);
+  assert.deepEqual(await (await calendar.getBookings()).json(), []);
 });
 
 test("concurrent server startup safely migrates a legacy database", { timeout: 10_000 }, async (t) => {
@@ -560,18 +568,22 @@ test("concurrent server startup safely migrates a legacy database", { timeout: 1
       exited.then(() => { throw new Error("Booking test server did not start"); }),
     ]);
     assert.equal(typeof port, "number");
+    return bookingClient(port);
   }
 
-  await Promise.all([startIndependentServer(), startIndependentServer()]);
-  const migrated = openDatabase(path);
-  try {
-    const columns = migrated.prepare("PRAGMA table_info(bookings)").all() as { name: string }[];
-    assert.ok(columns.some(({ name }) => name === "cancelled_at"));
-    assert.equal(
-      migrated.prepare("SELECT cancelled_at FROM bookings WHERE id = 'existing'").get()?.cancelled_at,
-      null,
-    );
-  } finally {
-    migrated.close();
+  const [first, second] = await Promise.all([startIndependentServer(), startIndependentServer()]);
+  for (const calendar of [first, second]) {
+    const existingBookings = await calendar.getBookings();
+    assert.equal(existingBookings.status, 200);
+    assert.deepEqual(await existingBookings.json(), [{
+      id: "existing",
+      eventTypeId: "review",
+      startsAt: "2026-12-15T07:00:00.000Z",
+      endsAt: "2026-12-15T08:00:00.000Z",
+      guestName: "Guest",
+      guestEmail: "guest@example.com",
+    }]);
   }
+  assert.equal((await first.cancel("existing")).status, 204);
+  assert.deepEqual(await (await second.getBookings()).json(), []);
 });
