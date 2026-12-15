@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.0](https://github.com/enerty100500/ai-for-developers-project-387/compare/v1.1.0...v1.2.0) (2026-12-15)
+
+
+### Features
+
+* add scheduled Lighthouse audit ([27fb79e](https://github.com/enerty100500/ai-for-developers-project-387/commit/27fb79ef6f994b09cde041082a4182d964a051f0))
+* add scheduled Lighthouse audit ([#12](https://github.com/enerty100500/ai-for-developers-project-387/issues/12)) ([73f2f06](https://github.com/enerty100500/ai-for-developers-project-387/commit/73f2f0600bcc6a8f0ea9bac4984293820e89e02b))
+
 ## [1.1.0](https://github.com/enerty100500/ai-for-developers-project-387/compare/v1.0.0...v1.1.0) (2026-12-15)
 
 
