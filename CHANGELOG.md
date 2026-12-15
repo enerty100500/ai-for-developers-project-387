@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.0 (2026-12-15)
+
+
+### Features
+
+* add automatic issue triage ([#2](https://github.com/enerty100500/ai-for-developers-project-387/issues/2)) ([10c2882](https://github.com/enerty100500/ai-for-developers-project-387/commit/10c28823e599154a1170df58337242620300adda))
+* add OpenCode Actions workflow ([#1](https://github.com/enerty100500/ai-for-developers-project-387/issues/1)) ([840d5ae](https://github.com/enerty100500/ai-for-developers-project-387/commit/840d5aedc2c425132f24219725403bb6acbb93ee))
+
+
+### Bug Fixes
+
+* parse OpenCode JSON text output ([#1](https://github.com/enerty100500/ai-for-developers-project-387/issues/1)) ([00106c8](https://github.com/enerty100500/ai-for-developers-project-387/commit/00106c8ab46791674dbc7e9ee41b196c455543fc))
+
 ## 1.0.0 (2026-12-14)
 
 
