@@ -7,7 +7,7 @@
     "dev:api": "tsx watch apps/api/src/server.ts",
     "dev:web": "vite --config apps/web/vite.config.ts --host 0.0.0.0",
     "build": "pnpm --filter @calendar/web build && pnpm --filter @calendar/api build",
-    "test": "node --import tsx --test apps/api/test/*.test.ts && node --test .github/scripts/pr-agent-budget.test.mjs",
+    "test": "node --import tsx --test apps/api/test/*.test.ts && node --test .github/scripts/pr-agent-budget.test.mjs .github/scripts/lighthouse-audit.test.mjs",
     "test:e2e": "playwright test",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p apps/api/tsconfig.json && tsc --noEmit -p apps/web/tsconfig.json",
