@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.1.0](https://github.com/enerty100500/ai-for-developers-project-387/compare/v1.0.0...v1.1.0) (2026-12-15)
+
+
+### Features
+
+* allow owners to cancel upcoming bookings ([3872f97](https://github.com/enerty100500/ai-for-developers-project-387/commit/3872f97375d6a5a7d91e0ece4eb0b599babcf2c3))
+* cancel upcoming bookings ([66a3769](https://github.com/enerty100500/ai-for-developers-project-387/commit/66a37694d9c80e978d31b09a6f134461c2d38137))
+
+
+### Bug Fixes
+
+* address PR review findings ([#10](https://github.com/enerty100500/ai-for-developers-project-387/issues/10)) ([f02e859](https://github.com/enerty100500/ai-for-developers-project-387/commit/f02e859c315439908a8cf90cbbadc6539e2bfbee))
+* complete cancellation review cases ([#4](https://github.com/enerty100500/ai-for-developers-project-387/issues/4), [#5](https://github.com/enerty100500/ai-for-developers-project-387/issues/5)) ([6904a26](https://github.com/enerty100500/ai-for-developers-project-387/commit/6904a26610fc6ca7ee00befadcedc03d8ab9dfb1))
+* import process in PR budget test ([abe4cf5](https://github.com/enerty100500/ai-for-developers-project-387/commit/abe4cf58afeec28cad16b8f71343ca8014ba807c))
+* name browser artifact with PR head SHA ([52c7911](https://github.com/enerty100500/ai-for-developers-project-387/commit/52c79117823f546ae3cf73f15f9f1c1bb0ae07de))
+* preserve focus after stale cancellation ([#5](https://github.com/enerty100500/ai-for-developers-project-387/issues/5)) ([b2736c5](https://github.com/enerty100500/ai-for-developers-project-387/commit/b2736c5e08ebae80142614567b9bdcd086787264))
+* preserve PR review diagnostics ([#10](https://github.com/enerty100500/ai-for-developers-project-387/issues/10)) ([9ea5eef](https://github.com/enerty100500/ai-for-developers-project-387/commit/9ea5eef38ff1875b5723dcecd5ef5eb8aa30ef65))
+* publish review without local checkout ([#10](https://github.com/enerty100500/ai-for-developers-project-387/issues/10)) ([bcfef5a](https://github.com/enerty100500/ai-for-developers-project-387/commit/bcfef5a8036c5959cec987976d03ade1e9f2a7d8))
+* review first PR checklist from its diff ([f5d49c0](https://github.com/enerty100500/ai-for-developers-project-387/commit/f5d49c0e92fe62784331897bcf2adf62b063dcb0))
+
 ## 1.0.0 (2026-12-15)
 
 
