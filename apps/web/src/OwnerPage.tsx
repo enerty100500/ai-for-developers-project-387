@@ -92,6 +92,14 @@ export function OwnerPage() {
     }
   }, [selectedBooking]);
 
+  useEffect(() => {
+    const trigger = cancellationTriggerRef.current;
+    if (trigger && !trigger.isConnected) {
+      selectedDateHeadingRef.current?.focus();
+      cancellationTriggerRef.current = null;
+    }
+  }, [upcoming]);
+
   async function refreshUpcomingBookings() {
     try {
       const { data: bookings } = await listBookings({ throwOnError: true });
@@ -138,11 +146,7 @@ export function OwnerPage() {
           message: "Эту встречу уже нельзя отменить.",
         });
         dialogRef.current?.close();
-        void refreshUpcomingBookings().then(() => {
-          if (cancellationTriggerRef.current && !cancellationTriggerRef.current.isConnected) {
-            selectedDateHeadingRef.current?.focus();
-          }
-        });
+        void refreshUpcomingBookings();
         return;
       }
 

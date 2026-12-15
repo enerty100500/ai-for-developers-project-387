@@ -187,6 +187,7 @@ test("the owner calendar filters upcoming meetings by selected date", async ({ p
   await expect(page.getByRole("dialog", { name: "Отменить встречу?" })).not.toBeVisible();
   await expect(currentSecondBooking).toHaveCount(0);
   await expect(ownerCalendar.locator(`[data-date="${secondDate}"]`)).toHaveAttribute("aria-label", /встреч нет/);
+  await expect(bookings.locator(".owner-day-bookings h3")).toBeFocused();
   await expect(page.getByRole("heading", { name: /история отмен/i })).toHaveCount(0);
   await page.unroute("**/bookings/*/cancel", conflictRoute);
   await page.unroute("**/bookings", emptyBookingsRoute);
