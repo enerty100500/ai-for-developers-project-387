@@ -154,6 +154,78 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/BookingInput'
+  /bookings/{bookingId}/cancel:
+    post:
+      operationId: cancelBooking
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - code
+                  - message
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - BOOKING_NOT_FOUND
+                  message:
+                    type: string
+                  fieldErrors:
+                    type: object
+                    additionalProperties:
+                      type: string
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - code
+                  - message
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - BOOKING_NOT_CANCELLABLE
+                  message:
+                    type: string
+                  fieldErrors:
+                    type: object
+                    additionalProperties:
+                      type: string
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - code
+                  - message
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - TEMPORARY_UNAVAILABLE
+                  message:
+                    type: string
+                  fieldErrors:
+                    type: object
+                    additionalProperties:
+                      type: string
   /event-types:
     get:
       operationId: listEventTypes

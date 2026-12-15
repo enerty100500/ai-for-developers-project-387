@@ -26,7 +26,7 @@ export function createApp(database = openDatabase(":memory:"), now = Date.now) {
     SELECT id, event_type_id AS eventTypeId, starts_at AS startsAt, ends_at AS endsAt,
            guest_name AS guestName, guest_email AS guestEmail, comment
     FROM bookings
-    WHERE starts_at > ?
+    WHERE cancelled_at IS NULL AND starts_at > ?
     ORDER BY starts_at
   `);
 

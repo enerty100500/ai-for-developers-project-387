@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { Worker } from "node:worker_threads";
 import { createApp } from "../src/app.js";
@@ -43,6 +44,9 @@ function bookingClient(port: number) {
     },
     bookJson(body: string) {
       return post("/bookings", body);
+    },
+    cancel(id: string) {
+      return fetch(`${url}/bookings/${encodeURIComponent(id)}/cancel`, { method: "POST" });
     },
     getSlots() {
       return fetch(`${url}/event-types/review/slots`);
@@ -327,4 +331,168 @@ test("temporary SQLite locks return 503 and the guest can retry after release", 
   const retry = await calendar.book(guest);
   assert.equal(retry.status, 201);
   await retry.json();
+});
+
+test("the owner cancels a future booking and the freed slot can be booked again", async (t) => {
+  const calendar = await startCalendar(t);
+  await calendar.addEventType("review", 60);
+  const created = await calendar.book(guest);
+  const { id } = await created.json();
+
+  const cancelled = await calendar.cancel(id);
+  assert.equal(cancelled.status, 204);
+  assert.equal(await cancelled.text(), "");
+  assert.deepEqual(await (await calendar.getBookings()).json(), []);
+
+  const slots = await (await calendar.getSlots()).json() as {
+    slots: { startsAt: string; endsAt: string }[];
+  };
+  assert.ok(slots.slots.some(({ startsAt, endsAt }) =>
+    startsAt === "2026-12-15T07:00:00.000Z" && endsAt === "2026-12-15T08:00:00.000Z",
+  ));
+
+  const replacement = await calendar.book(guest);
+  assert.equal(replacement.status, 201);
+  const bookings = await (await calendar.getBookings()).json();
+  assert.equal(bookings.length, 1);
+});
+
+test("cancellation returns 404 for an unknown booking and 409 when repeated or already started", async (t) => {
+  const calendar = await startCalendar(t);
+  await calendar.addEventType("review", 60);
+
+  const missing = await calendar.cancel("missing");
+  assert.equal(missing.status, 404);
+  assert.equal((await missing.json()).code, "BOOKING_NOT_FOUND");
+
+  const created = await calendar.book(guest);
+  const { id } = await created.json();
+  assert.equal((await calendar.cancel(id)).status, 204);
+  const repeated = await calendar.cancel(id);
+  assert.equal(repeated.status, 409);
+  assert.equal((await repeated.json()).code, "BOOKING_NOT_CANCELLABLE");
+
+  const startedBooking = await calendar.book({
+    ...guest,
+    startsAt: "2026-12-15T08:00:00Z",
+  });
+  const started = await startedBooking.json();
+  calendar.setNow(started.startsAt);
+  const tooLate = await calendar.cancel(started.id);
+  assert.equal(tooLate.status, 409);
+  assert.equal((await tooLate.json()).code, "BOOKING_NOT_CANCELLABLE");
+});
+
+test("temporary SQLite locks preserve the booking and a cancellation can be retried", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "calendar-cancel-"));
+  const path = join(directory, "bookings.sqlite");
+  const calendar = await startCalendar(t, path);
+  const blocker = openDatabase(path);
+  t.after(async () => {
+    blocker.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  await calendar.addEventType("review", 60);
+  const created = await calendar.book(guest);
+  const { id } = await created.json();
+
+  blocker.exec("BEGIN IMMEDIATE");
+  const unavailable = await calendar.cancel(id);
+  assert.equal(unavailable.status, 503);
+  assert.equal((await unavailable.json()).code, "TEMPORARY_UNAVAILABLE");
+  blocker.exec("ROLLBACK");
+  assert.equal((await (await calendar.getBookings()).json()).length, 1);
+  assert.equal((await calendar.cancel(id)).status, 204);
+});
+
+test("parallel cancellation requests from independent servers produce one success and one conflict", { timeout: 10_000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "calendar-cancel-"));
+  const path = join(directory, "bookings.sqlite");
+  const workers: { worker: Worker; exited: Promise<unknown> }[] = [];
+  t.after(async () => {
+    for (const { worker } of workers) {
+      worker.postMessage("close");
+    }
+    await Promise.all(workers.map(({ exited }) => exited));
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  async function startIndependentServer() {
+    const worker = new Worker(
+      new URL("fixtures/booking-server.mjs", import.meta.url),
+      { workerData: path, execArgv: [] },
+    );
+    const exited = new Promise((resolve) => worker.once("exit", resolve));
+    workers.push({ worker, exited });
+    const [port] = await Promise.race([
+      once(worker, "message"),
+      exited.then(() => { throw new Error("Booking test server did not start"); }),
+    ]);
+    assert.equal(typeof port, "number");
+    return bookingClient(port);
+  }
+
+  const first = await startIndependentServer();
+  const second = await startIndependentServer();
+  await first.addEventType("review", 60);
+  const created = await first.book(guest);
+  const { id } = await created.json();
+
+  const responses = await Promise.all([first.cancel(id), second.cancel(id)]);
+  assert.deepEqual(
+    responses.map(({ status }) => status).sort((a, b) => a - b),
+    [204, 409],
+  );
+  assert.deepEqual(await (await second.getBookings()).json(), []);
+});
+
+test("opening a legacy database adds the cancellation column without hiding existing bookings", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "calendar-migration-"));
+  const path = join(directory, "bookings.sqlite");
+  t.after(() => rm(directory, { recursive: true, force: true }));
+
+  const legacy = new DatabaseSync(path);
+  legacy.exec(`
+    CREATE TABLE event_types (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      duration_minutes INTEGER NOT NULL CHECK (duration_minutes > 0)
+    ) STRICT;
+    CREATE TABLE bookings (
+      id TEXT PRIMARY KEY,
+      event_type_id TEXT NOT NULL REFERENCES event_types(id),
+      starts_at INTEGER NOT NULL,
+      ends_at INTEGER NOT NULL CHECK (ends_at > starts_at),
+      guest_name TEXT NOT NULL,
+      guest_email TEXT NOT NULL,
+      comment TEXT
+    ) STRICT;
+    INSERT INTO event_types VALUES ('review', 'Review', '', 60);
+    INSERT INTO bookings VALUES (
+      'existing', 'review', 1797318000000, 1797321600000, 'Guest', 'guest@example.com', NULL
+    );
+  `);
+  legacy.close();
+
+  const migrated = openDatabase(path);
+  try {
+    const columns = migrated.prepare("PRAGMA table_info(bookings)").all() as { name: string }[];
+    assert.ok(columns.some(({ name }) => name === "cancelled_at"));
+    assert.equal(
+      migrated.prepare("SELECT cancelled_at FROM bookings WHERE id = 'existing'").get()?.cancelled_at,
+      null,
+    );
+  } finally {
+    migrated.close();
+  }
+  const reopened = openDatabase(path);
+  try {
+    assert.equal(
+      reopened.prepare("SELECT cancelled_at FROM bookings WHERE id = 'existing'").get()?.cancelled_at,
+      null,
+    );
+  } finally {
+    reopened.close();
+  }
 });

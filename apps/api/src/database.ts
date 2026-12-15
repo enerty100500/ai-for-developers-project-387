@@ -23,5 +23,9 @@ export function openDatabase(path: string) {
     CREATE INDEX IF NOT EXISTS bookings_ends_at ON bookings (ends_at);
     CREATE INDEX IF NOT EXISTS bookings_starts_at ON bookings (starts_at);
   `);
+  const bookingColumns = database.prepare("PRAGMA table_info(bookings)").all() as { name: string }[];
+  if (!bookingColumns.some(({ name }) => name === "cancelled_at")) {
+    database.exec("ALTER TABLE bookings ADD COLUMN cancelled_at INTEGER");
+  }
   return database;
 }

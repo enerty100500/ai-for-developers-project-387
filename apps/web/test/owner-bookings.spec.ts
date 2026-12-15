@@ -87,4 +87,40 @@ test("the owner calendar filters upcoming meetings by selected date", async ({ p
   await expect(secondBooking.getByText(secondGuest.email)).toBeVisible();
   await expect(secondBooking.getByText(secondGuest.comment)).toBeVisible();
   await expect(bookings.getByRole("listitem")).toHaveCount(1);
+
+  await selectOwnerDate(firstDate);
+  const firstCancelButton = firstBooking.getByRole("button", { name: "Отменить" });
+  await firstCancelButton.click();
+  const cancellationDialog = page.getByRole("dialog", { name: "Отменить встречу?" });
+  await expect(cancellationDialog).toContainText(title);
+  await expect(cancellationDialog).toContainText(firstGuest.name);
+  await page.keyboard.press("Escape");
+  await expect(cancellationDialog).not.toBeVisible();
+  await expect(firstBooking).toHaveCount(1);
+  await expect(firstCancelButton).toBeFocused();
+
+  await firstCancelButton.click();
+  await cancellationDialog.getByRole("button", { name: "Нет, оставить" }).click();
+  await expect(cancellationDialog).not.toBeVisible();
+  await expect(firstBooking).toHaveCount(1);
+
+  await firstCancelButton.click();
+  await cancellationDialog.getByRole("button", { name: "Да, отменить" }).click();
+  await expect(page.getByRole("status")).toContainText("Встреча отменена.");
+  await expect(firstBooking).toHaveCount(0);
+  await expect(bookings.getByRole("listitem")).toHaveCount(0);
+  await page.screenshot({ path: "test-results/booking-cancellation-owner.png", fullPage: true });
+
+  await page.goto("/booking");
+  await page.getByRole("button", { name: `Выбрать тип встречи: ${title}` }).click();
+  const rebookingCalendar = page.getByRole("group", { name: "Календарь доступных дат" });
+  const rebookingDate = rebookingCalendar.locator(`[data-date="${firstDate}"]`);
+  await rebookingDate.click();
+  await page.getByRole("group", { name: "Свободное время" }).getByRole("radio", { name: "09:00–09:30" }).check();
+  const rebookingConfirmation = page.getByRole("form", { name: "Подтверждение записи" });
+  await rebookingConfirmation.getByLabel("Имя").fill("Мария Соколова");
+  await rebookingConfirmation.getByLabel("Email").fill("maria@example.com");
+  await rebookingConfirmation.getByRole("button", { name: "Подтвердить запись" }).click();
+  await expect(page.getByRole("heading", { name: "Запись подтверждена" })).toBeVisible();
+  await page.screenshot({ path: "test-results/booking-cancellation-rebooked.png", fullPage: true });
 });
