@@ -73,12 +73,19 @@ jobs:
             commits, approve, or merge.
         run: |
           set -euo pipefail
+          output_file="$RUNNER_TEMP/opencode-review.jsonl"
+          stderr_file="$RUNNER_TEMP/opencode-review.stderr"
+          status_file="$RUNNER_TEMP/opencode-review.status"
+          : > "$output_file"
+          : > "$stderr_file"
+
           if [[ -z "$OPENCODE_API_KEY" ]]; then
             echo "OPENCODE_API_KEY is required for PR review."
+            echo "reason=missing_api_key" > "$status_file"
             exit 1
           fi
 
-          timeout -k 10s 900s opencode run \
+          if timeout -k 10s 900s opencode run \
             --standalone \
             --archived \
             --log-level info \
@@ -86,11 +93,37 @@ jobs:
             --agent plan \
             --format json \
             "$REVIEWER_PROMPT" \
-            < /dev/null > "$RUNNER_TEMP/opencode-review.jsonl"
+            < /dev/null > "$output_file" 2> "$stderr_file"
+          then
+            command_status=0
+          else
+            command_status=$?
+          fi
+          echo "opencode_exit_code=$command_status" > "$status_file"
 
-          jq -sr 'map(select(.type == "text") | .part.text) | last // empty' \
-            "$RUNNER_TEMP/opencode-review.jsonl" > "$RUNNER_TEMP/opencode-review.md"
-          test -s "$RUNNER_TEMP/opencode-review.md"
+          if (( command_status != 0 )); then
+            echo "OpenCode review command failed with exit code $command_status."
+            if [[ -s "$stderr_file" ]]; then
+              echo "::group::OpenCode stderr (last 100 lines)"
+              tail -n 100 "$stderr_file"
+              echo "::endgroup::"
+            fi
+            exit "$command_status"
+          fi
+
+          if ! jq -sr 'map(select(.type == "text") | .part.text) | last // empty' \
+            "$output_file" > "$RUNNER_TEMP/opencode-review.md"
+          then
+            echo "Could not parse OpenCode JSON output."
+            echo "reason=invalid_json_output" >> "$status_file"
+            exit 1
+          fi
+
+          if [[ ! -s "$RUNNER_TEMP/opencode-review.md" ]]; then
+            echo "OpenCode returned no review text."
+            echo "reason=empty_review" >> "$status_file"
+            exit 1
+          fi
 
       - name: Save review result
         uses: actions/upload-artifact@v4
@@ -98,6 +131,18 @@ jobs:
           name: opencode-review
           path: ${{ runner.temp }}/opencode-review.md
           if-no-files-found: error
+
+      - name: Save OpenCode diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencode-review-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/opencode-review.jsonl
+            ${{ runner.temp }}/opencode-review.stderr
+            ${{ runner.temp }}/opencode-review.status
+          if-no-files-found: warn
+          retention-days: 7
 
   publish:
     needs: review
