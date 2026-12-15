@@ -172,8 +172,12 @@ GitHub issues только для чтения. Workflow создаёт issue с
 
 Для создания issue workflow использует встроенный `GITHUB_TOKEN` с правом
 `issues: write`; агенту не передаётся токен для изменения кода или PR.
-Первый ручной запуск из `main`, его результат и личные выводы о работе агента
-будут добавлены сюда после проверки отчёта и результата.
+Результаты ручных live-запусков:
+
+- [Запуск #1](https://github.com/enerty100500/ai-for-developers-project-387/actions/runs/49556707928) обнаружил `network-dependency-tree-insight` (оценка аудита 0); создана [issue #15](https://github.com/enerty100500/ai-for-developers-project-387/issues/15).
+- [Запуск #2](https://github.com/enerty100500/ai-for-developers-project-387/actions/runs/49563472200) повторно обнаружил ту же находку и не создал дубликат #15. Также найдены Total Blocking Time (414 мс) и Max Potential FID (495 мс), для них созданы [issue #16](https://github.com/enerty100500/ai-for-developers-project-387/issues/16) и [issue #17](https://github.com/enerty100500/ai-for-developers-project-387/issues/17).
+
+В этих прогонах общая оценка Performance различалась: 100 в первом и 89 во втором. Поэтому результаты Lighthouse следует считать снимком конкретного запуска, а повторную находку — сверять с существующей issue. Реальный аудит выявил проблемы, поэтому учебный режим не понадобился.
 
 ---
 
