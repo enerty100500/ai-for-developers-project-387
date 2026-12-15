@@ -74,7 +74,8 @@ export function bookingCreation(
         });
         return;
       }
-      if (booking.cancelledAt !== null || booking.startsAt <= now()) {
+      const cancelledAt = now();
+      if (booking.cancelledAt !== null || booking.startsAt <= cancelledAt) {
         database.exec("COMMIT");
         response.status(409).json({
           code: "BOOKING_NOT_CANCELLABLE",
@@ -83,7 +84,7 @@ export function bookingCreation(
         return;
       }
 
-      cancelBooking.run(now(), bookingId);
+      cancelBooking.run(cancelledAt, bookingId);
       database.exec("COMMIT");
       response.status(204).end();
     } catch (error) {

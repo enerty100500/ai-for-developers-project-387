@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Route } from "@playwright/test";
 
 test("the owner calendar filters upcoming meetings by selected date", async ({ page }) => {
   const title = "Обсуждение проекта";
@@ -99,17 +99,65 @@ test("the owner calendar filters upcoming meetings by selected date", async ({ p
   await expect(firstBooking).toHaveCount(1);
   await expect(firstCancelButton).toBeFocused();
 
+  let failCancellationOnce = true;
+  const failCancellationOnceRoute = async (route: Route) => {
+    if (failCancellationOnce) {
+      failCancellationOnce = false;
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({
+          code: "TEMPORARY_UNAVAILABLE",
+          message: "Не удалось отменить встречу. Попробуйте позже.",
+        }),
+      });
+      return;
+    }
+    await route.continue();
+  };
+  await page.route("**/bookings/*/cancel", failCancellationOnceRoute);
   await firstCancelButton.click();
-  await cancellationDialog.getByRole("button", { name: "Нет, оставить" }).click();
-  await expect(cancellationDialog).not.toBeVisible();
+  await cancellationDialog.getByRole("button", { name: "Да, отменить" }).click();
+  await expect(cancellationDialog.getByRole("alert")).toContainText("Не удалось отменить встречу.");
+  await expect(cancellationDialog).toBeVisible();
   await expect(firstBooking).toHaveCount(1);
 
-  await firstCancelButton.click();
   await cancellationDialog.getByRole("button", { name: "Да, отменить" }).click();
   await expect(page.getByRole("status")).toContainText("Встреча отменена.");
   await expect(firstBooking).toHaveCount(0);
   await expect(bookings.getByRole("listitem")).toHaveCount(0);
+  await page.unroute("**/bookings/*/cancel", failCancellationOnceRoute);
+  await expect(firstOwnerDate).toHaveAttribute("aria-label", /встреч нет/);
   await page.screenshot({ path: "test-results/booking-cancellation-owner.png", fullPage: true });
+
+  await selectOwnerDate(secondDate);
+  const currentSecondBooking = bookings.getByRole("listitem").filter({ hasText: secondGuest.name });
+  await currentSecondBooking.getByRole("button", { name: "Отменить" }).click();
+  const conflictRoute = async (route: Route) => {
+    await route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({
+        code: "BOOKING_NOT_CANCELLABLE",
+        message: "Встречу уже нельзя отменить.",
+      }),
+    });
+  };
+  const emptyBookingsRoute = async (route: Route) => {
+    await route.fulfill({ json: [] });
+  };
+  await page.route("**/bookings/*/cancel", conflictRoute);
+  await page.route("**/bookings", emptyBookingsRoute);
+  await page.getByRole("dialog", { name: "Отменить встречу?" })
+    .getByRole("button", { name: "Да, отменить" })
+    .click();
+  await expect(page.getByRole("alert")).toContainText("Эту встречу уже нельзя отменить.");
+  await expect(page.getByRole("dialog", { name: "Отменить встречу?" })).not.toBeVisible();
+  await expect(currentSecondBooking).toHaveCount(0);
+  await expect(ownerCalendar.locator(`[data-date="${secondDate}"]`)).toHaveAttribute("aria-label", /встреч нет/);
+  await expect(page.getByRole("heading", { name: /история отмен/i })).toHaveCount(0);
+  await page.unroute("**/bookings/*/cancel", conflictRoute);
+  await page.unroute("**/bookings", emptyBookingsRoute);
 
   await page.goto("/booking");
   await page.getByRole("button", { name: `Выбрать тип встречи: ${title}` }).click();

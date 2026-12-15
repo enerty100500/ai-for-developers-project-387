@@ -59,8 +59,13 @@ function bookingClient(port: number) {
 
 async function startCalendar(t: TestContext, databasePath = ":memory:") {
   let now = Date.parse("2026-12-15T06:59:00Z");
+  let nowCalls = 0;
+  let queuedNowValues: number[] = [];
   const database = openDatabase(databasePath);
-  const server = createApp(database, () => now).listen(0, "127.0.0.1");
+  const server = createApp(database, () => {
+    nowCalls += 1;
+    return queuedNowValues.shift() ?? now;
+  }).listen(0, "127.0.0.1");
   t.after(async () => {
     try {
       await new Promise<void>((resolve, reject) =>
@@ -77,7 +82,45 @@ async function startCalendar(t: TestContext, databasePath = ":memory:") {
     setNow(value: string) {
       now = Date.parse(value);
     },
+    setNowSequence(...values: string[]) {
+      queuedNowValues = values.map(Date.parse);
+    },
+    resetNowCalls() {
+      nowCalls = 0;
+    },
+    nowCallCount() {
+      return nowCalls;
+    },
+    cancellationTime(id: string) {
+      return database.prepare("SELECT cancelled_at FROM bookings WHERE id = ?").get(id)?.cancelled_at;
+    },
   };
+}
+
+function createLegacyDatabase(path: string) {
+  const legacy = new DatabaseSync(path);
+  legacy.exec(`
+    CREATE TABLE event_types (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      duration_minutes INTEGER NOT NULL CHECK (duration_minutes > 0)
+    ) STRICT;
+    CREATE TABLE bookings (
+      id TEXT PRIMARY KEY,
+      event_type_id TEXT NOT NULL REFERENCES event_types(id),
+      starts_at INTEGER NOT NULL,
+      ends_at INTEGER NOT NULL CHECK (ends_at > starts_at),
+      guest_name TEXT NOT NULL,
+      guest_email TEXT NOT NULL,
+      comment TEXT
+    ) STRICT;
+    INSERT INTO event_types VALUES ('review', 'Review', '', 60);
+    INSERT INTO bookings VALUES (
+      'existing', 'review', 1797318000000, 1797321600000, 'Guest', 'guest@example.com', NULL
+    );
+  `);
+  legacy.close();
 }
 
 test("the guest confirms a booking and gets their complete reservation in UTC", async (t) => {
@@ -383,6 +426,23 @@ test("cancellation returns 404 for an unknown booking and 409 when repeated or a
   assert.equal((await tooLate.json()).code, "BOOKING_NOT_CANCELLABLE");
 });
 
+test("cancellation uses one timestamp when the booking start is crossed during the request", async (t) => {
+  const calendar = await startCalendar(t);
+  await calendar.addEventType("review", 60);
+  const created = await calendar.book(guest);
+  const { id } = await created.json();
+  const startsAt = Date.parse(guest.startsAt);
+  const firstTime = startsAt - 1;
+
+  calendar.setNowSequence(new Date(firstTime).toISOString(), new Date(startsAt + 1).toISOString());
+  calendar.resetNowCalls();
+  const cancelled = await calendar.cancel(id);
+
+  assert.equal(cancelled.status, 204);
+  assert.equal(calendar.nowCallCount(), 1);
+  assert.equal(calendar.cancellationTime(id), firstTime);
+});
+
 test("temporary SQLite locks preserve the booking and a cancellation can be retried", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "calendar-cancel-"));
   const path = join(directory, "bookings.sqlite");
@@ -451,29 +511,7 @@ test("opening a legacy database adds the cancellation column without hiding exis
   const path = join(directory, "bookings.sqlite");
   t.after(() => rm(directory, { recursive: true, force: true }));
 
-  const legacy = new DatabaseSync(path);
-  legacy.exec(`
-    CREATE TABLE event_types (
-      id TEXT PRIMARY KEY,
-      title TEXT NOT NULL,
-      description TEXT NOT NULL,
-      duration_minutes INTEGER NOT NULL CHECK (duration_minutes > 0)
-    ) STRICT;
-    CREATE TABLE bookings (
-      id TEXT PRIMARY KEY,
-      event_type_id TEXT NOT NULL REFERENCES event_types(id),
-      starts_at INTEGER NOT NULL,
-      ends_at INTEGER NOT NULL CHECK (ends_at > starts_at),
-      guest_name TEXT NOT NULL,
-      guest_email TEXT NOT NULL,
-      comment TEXT
-    ) STRICT;
-    INSERT INTO event_types VALUES ('review', 'Review', '', 60);
-    INSERT INTO bookings VALUES (
-      'existing', 'review', 1797318000000, 1797321600000, 'Guest', 'guest@example.com', NULL
-    );
-  `);
-  legacy.close();
+  createLegacyDatabase(path);
 
   const migrated = openDatabase(path);
   try {
@@ -494,5 +532,46 @@ test("opening a legacy database adds the cancellation column without hiding exis
     );
   } finally {
     reopened.close();
+  }
+});
+
+test("concurrent server startup safely migrates a legacy database", { timeout: 10_000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "calendar-migration-race-"));
+  const path = join(directory, "bookings.sqlite");
+  const workers: { worker: Worker; exited: Promise<unknown> }[] = [];
+  t.after(async () => {
+    for (const { worker } of workers) {
+      worker.postMessage("close");
+    }
+    await Promise.all(workers.map(({ exited }) => exited));
+    await rm(directory, { recursive: true, force: true });
+  });
+  createLegacyDatabase(path);
+
+  async function startIndependentServer() {
+    const worker = new Worker(
+      new URL("fixtures/booking-server.mjs", import.meta.url),
+      { workerData: path, execArgv: [] },
+    );
+    const exited = new Promise((resolve) => worker.once("exit", resolve));
+    workers.push({ worker, exited });
+    const [port] = await Promise.race([
+      once(worker, "message"),
+      exited.then(() => { throw new Error("Booking test server did not start"); }),
+    ]);
+    assert.equal(typeof port, "number");
+  }
+
+  await Promise.all([startIndependentServer(), startIndependentServer()]);
+  const migrated = openDatabase(path);
+  try {
+    const columns = migrated.prepare("PRAGMA table_info(bookings)").all() as { name: string }[];
+    assert.ok(columns.some(({ name }) => name === "cancelled_at"));
+    assert.equal(
+      migrated.prepare("SELECT cancelled_at FROM bookings WHERE id = 'existing'").get()?.cancelled_at,
+      null,
+    );
+  } finally {
+    migrated.close();
   }
 });
